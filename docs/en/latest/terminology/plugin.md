@@ -328,6 +328,21 @@ admin_key=$(yq '.deployment.admin.admin_key[0].key' conf/config.yaml | sed 's/"/
 curl http://127.0.0.1:9180/apisix/admin/plugins/reload -H "X-API-KEY: $admin_key" -X PUT
 ```
 
+The endpoint reloads Plugins on the APISIX node that receives the request. In a multi-node deployment, install the same Plugin artifact on every node and call each node's Admin API explicitly. A load-balanced Admin API request does not prove that every node was updated.
+
+An HTTP `200` response with `done` means the node accepted the reload notification. Workers apply the notification asynchronously. Check the error log and send a request through the changed Plugin before considering the reload successful.
+
+Choose the operation according to what changed:
+
+| Change | Operation |
+| --- | --- |
+| Main Lua file of an enabled Plugin | Call `PUT /apisix/admin/plugins/reload` on each node. |
+| `config.yaml`, including the Plugin list or `extra_lua_path` | Run `apisix test`, then `apisix reload` on each node. |
+| A helper Lua module required by the Plugin | Use `apisix reload`. The Plugin reload endpoint clears the main Plugin module, not every cached dependency in `package.loaded`. |
+| OpenResty modules, native libraries, environment variables, or initialization that cannot safely run again | Use the deployment's rolling-restart procedure. |
+
+Plugin loading can call the old module's `destroy` function and the new module's `init` function. Keep those lifecycle functions safe to repeat. Roll out to one node first, verify successful and rejected requests, and inspect load errors before continuing. To roll back, restore the previous Plugin and dependency files, apply the operation required by those files, and verify the old behavior with a request.
+
 :::note
 
 If a configured Plugin is disabled, then its execution will be skipped.
